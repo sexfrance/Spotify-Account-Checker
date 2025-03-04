@@ -39,6 +39,11 @@ def debug_response(response) -> None:
     debug(response.status_code)
 
 class Miscellaneous:
+    def __init__(self):
+        self.valid_file_lock = threading.Lock()
+        self.invalid_file_lock = threading.Lock()
+        self.accounts_file_lock = threading.Lock()
+        
     @debug
     def get_proxies(self) -> dict:
         try:
@@ -63,17 +68,18 @@ class Miscellaneous:
             return None
 
     @debug
-    def remove_account(account_line: str) -> None:
-        try:
-            with open("input/accounts.txt", "r") as f:
-                accounts = f.readlines()
-            
-            with open("input/accounts.txt", "w") as f:
-                for acc in accounts:
-                    if acc.strip() != account_line.strip():
-                        f.write(acc)
-        except Exception as e:
-            log.failure(f"Error removing account from file: {e}")
+    def remove_account(self, account_line: str) -> None:
+        with self.accounts_file_lock:
+            try:
+                with open("input/accounts.txt", "r") as f:
+                    accounts = f.readlines()
+                
+                with open("input/accounts.txt", "w") as f:
+                    for acc in accounts:
+                        if acc.strip() != account_line.strip():
+                            f.write(acc)
+            except Exception as e:
+                log.failure(f"Error removing account from file: {e}")
     
     class Title:
         def __init__(self) -> None:
@@ -184,7 +190,8 @@ class AccountChecker:
 
 def check_account(email: str, password: str, Misc: Miscellaneous) -> bool:
     max_retries = config['dev'].get('MaxRetries', 3)
-    retry_delay = 1  # Start with 1 second delay
+    retry_delay = 1
+    account_line = f"{email}:{password}"
     
     for attempt in range(max_retries):
         try:
@@ -192,22 +199,29 @@ def check_account(email: str, password: str, Misc: Miscellaneous) -> bool:
             Account_Checker = AccountChecker(proxies)
             verified = Account_Checker.check(email)
             
-            if verified is not None:  # Only process if we got a valid response
+            if verified is not None:
                 if verified:
-                    with open("output/valid.txt", "a") as f:
-                        f.write(f"{email}:{password}\n")
+                    with Misc.valid_file_lock:
+                        with open("output/valid.txt", "a") as f:
+                            f.write(f"{account_line}\n")
+                            f.flush()  # Force write to disk
                     log.success(f"Valid Account: {email[:8]}... | {password[:8]}...")
                 else:
-                    with open("output/invalid.txt", "a") as f:
-                        f.write(f"{email}:{password}\n")
+                    with Misc.invalid_file_lock:
+                        with open("output/invalid.txt", "a") as f:
+                            f.write(f"{account_line}\n")
+                            f.flush()  # Force write to disk
                     log.failure(f"Invalid Account: {email[:8]}... | {password[:8]}...")
+                
+                # Remove the account after successful verification
+                Misc.remove_account(account_line)
                 return True
                 
         except Exception as e:
-            if attempt < max_retries - 1:  # Don't log on last attempt
+            if attempt < max_retries - 1:
                 log.warning(f"Attempt {attempt + 1}/{max_retries} failed for {email[:8]}... : {str(e)}")
                 time.sleep(retry_delay)
-                retry_delay *= 2  # Exponential backoff
+                retry_delay *= 2
                 continue
             else:
                 log.failure(f"All retries failed for {email[:8]}... : {str(e)}")
@@ -232,6 +246,14 @@ def main() -> None:
         # Initialize Status thread
         status = Misc.Status()
         status.start()
+
+        # Create output directory if it doesn't exist
+        import os
+        os.makedirs("output", exist_ok=True)
+        
+        # Clear output files at start
+        open("output/valid.txt", "w").close()
+        open("output/invalid.txt", "w").close()
 
         # Read all accounts from the file
         with open("input/accounts.txt") as f:

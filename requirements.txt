@@ -1,0 +1,4 @@
+logmagix==2.1.2.9
+pypresence==4.3.0
+Requests==2.32.3
+toml==0.10.2
