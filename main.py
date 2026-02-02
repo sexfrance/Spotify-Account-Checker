@@ -105,8 +105,11 @@ class Miscellaneous:
                     current_total = self._total
                 title = f'Spotify Checker | Total: {current_total} | Time Elapsed: {elapsed_time}s'
 
-                sanitized_title = ''.join(c if c.isprintable() else '?' for c in title)
-                ctypes.windll.kernel32.SetConsoleTitleW(sanitized_title)
+                if hasattr(ctypes, 'windll'): # Se è Windows
+                    ctypes.windll.kernel32.SetConsoleTitleW(title)
+                else: # Se è Linux (CachyOS) o MacOS
+                    print(f'\33]0;{title}\a', end='', flush=True)
+                    
             except Exception as e:
                 log.failure(f"Failed to update console title: {e}")
 
